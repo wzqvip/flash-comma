@@ -348,9 +348,13 @@ function LandingPage({ onStart }) {
     <div className="wizard-screen flex flex-col items-center justify-center h-full gap-8 p-8">
       <img src={comma} alt="comma" width={80} height={80} />
       <div className="text-center">
-        <h1 className="text-4xl font-bold mb-4">flash.comma.ai</h1>
+        <h1 className="text-4xl font-bold mb-4">AGNOS flash</h1>
         <p className="text-xl text-gray-600 max-w-md">
-          Restore your comma device to a fresh factory state
+          Restore your comma device to a fresh factory state, with a choice of AGNOS version
+        </p>
+        <p className="text-sm text-gray-500 max-w-md mt-4">
+          Unofficial fork of <a className="underline" href="https://flash.comma.ai">flash.comma.ai</a>, not made or supported by comma.
+          Source: <a className="underline" href="https://github.com/wzqvip/flash">github.com/wzqvip/flash</a>
         </p>
       </div>
       <button
@@ -543,8 +547,38 @@ function WebUSBConnect({ onConnect }) {
 }
 
 // Device picker component
+// config.versions key for a device picked in the wizard (comma 3/3X is told apart only once connected)
+const releaseKeyFor = (deviceType) => (deviceType === DeviceType.COMMA_4 ? 'release_mici' : null)
+const versionsFor = (deviceType) => config.versions[releaseKeyFor(deviceType)] || []
+const manifestOverride = new URLSearchParams(window.location.search).get('manifest')
+
+function VersionPicker({ versions, value, onChange }) {
+  return (
+    <div className="flex flex-col gap-3 w-full max-w-xl">
+      <span className="text-lg font-semibold">AGNOS version</span>
+      {versions.map((v) => (
+        <label
+          key={v.id}
+          className={`flex gap-3 items-start px-4 py-3 rounded-xl border-2 cursor-pointer transition-colors ${
+            value === v.id ? 'border-[#51ff00] bg-[#51ff00]/10' : 'border-gray-300 hover:border-gray-400'
+          }`}
+        >
+          <input type="radio" name="agnos-version" className="mt-1.5" checked={value === v.id} onChange={() => onChange(v.id)} />
+          <span>
+            <span className="text-lg font-semibold block">{v.label}</span>
+            <span className="text-gray-600">{v.description}</span>
+          </span>
+        </label>
+      ))}
+      <span className="text-sm text-gray-500">Flashing erases everything on the device, whichever version you pick.</span>
+    </div>
+  )
+}
+
 function DevicePicker({ onSelect }) {
   const [selected, setSelected] = useState(null)
+  const [versionId, setVersionId] = useState(null)
+  const versions = manifestOverride ? [] : versionsFor(selected)
 
   return (
     <div className="wizard-screen flex flex-col items-center justify-center h-full gap-8 p-8">
@@ -579,8 +613,15 @@ function DevicePicker({ onSelect }) {
         </button>
       </div>
 
+      {versions.length > 1 && (
+        <VersionPicker versions={versions} value={versionId ?? versions[0].id} onChange={setVersionId} />
+      )}
+      {manifestOverride && (
+        <span className="text-sm text-gray-500 max-w-xl break-all">Using the manifest from the URL: {manifestOverride}</span>
+      )}
+
       <button
-        onClick={() => selected && onSelect(selected)}
+        onClick={() => selected && onSelect(selected, versions.length ? (versionId ?? versions[0].id) : null)}
         disabled={!selected}
         className={`px-8 py-3 text-xl font-semibold rounded-full transition-colors ${
           selected
@@ -623,6 +664,8 @@ export default function Flash() {
   const [connected, setConnected] = useState(false)
   const [serial, setSerial] = useState(null)
   const [selectedDevice, setSelectedDevice] = useState(null)
+  const [selectedVersion, setSelectedVersion] = useState(null)
+  const selectedVersionRef = useRef(null)
   const [wizardScreen, setWizardScreen] = useState('landing') // 'landing', 'device', 'zadig', 'connect', 'unbind', 'webusb', 'flash'
   const reportSentRef = useRef(false)
 
@@ -648,6 +691,7 @@ export default function Flash() {
           onConnectionChange: setConnected,
           onSerialChange: setSerial,
         })
+        qdlManager.current.versionId = selectedVersionRef.current
 
         // Initialize the manager
         return qdlManager.current.initialize(imageManager.current)
@@ -662,6 +706,7 @@ export default function Flash() {
   function sendSessionSummary(result) {
     if (reportSentRef.current) return
     reportSentRef.current = true
+    if (!config.analytics) return
 
     const errorName = Object.keys(ErrorCode).find(k => ErrorCode[k] === error) || 'NONE'
     const stepName = Object.keys(StepCode).find(k => StepCode[k] === step) || 'UNKNOWN'
@@ -711,8 +756,11 @@ export default function Flash() {
   }
 
   // Handle device selection
-  const handleDeviceSelect = (deviceType) => {
+  const handleDeviceSelect = (deviceType, versionId = null) => {
     setSelectedDevice(deviceType)
+    setSelectedVersion(versionId)
+    selectedVersionRef.current = versionId
+    if (qdlManager.current) qdlManager.current.versionId = versionId
     if (isWindows) {
       setWizardScreen('zadig')
     } else {
@@ -861,6 +909,8 @@ export default function Flash() {
     window.removeEventListener("beforeunload", beforeUnloadListener, { capture: true })
   }
 
+  const versionLabel = versionsFor(selectedDevice).find((v) => v.id === selectedVersion)?.label
+
   // Don't allow going back once flashing has started
   const canGoBack = step === StepCode.CONNECTING && !connected
 
@@ -886,6 +936,11 @@ export default function Flash() {
         <LinearProgress value={progress * 100} barColor={bgColor} />
       </div>
       <span className="text-3xl font-mono font-light">{title}</span>
+      {connected && (versionLabel || manifestOverride) && (
+        <span className="text-base text-gray-500 max-w-xl text-center break-all">
+          {manifestOverride ? `manifest: ${manifestOverride}` : `AGNOS: ${versionLabel}`}
+        </span>
+      )}
       <span className="text-xl px-8 max-w-xl text-center">
         {description}{discordLink}
         {error !== ErrorCode.NONE && hideRetry && !showDebugInfo && (

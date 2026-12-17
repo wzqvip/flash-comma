@@ -2,7 +2,7 @@ import { qdlDevice } from '@commaai/qdl'
 import { usbClass } from '@commaai/qdl/usblib'
 
 import { getManifest } from './manifest'
-import config from '../config'
+import { manifestUrlFor } from '../config'
 import { createSteps, withProgress } from './progress'
 
 // Fast mode for development - skips flashing system partition (the slowest)
@@ -118,6 +118,8 @@ export class FlashManager {
    */
   constructor(programmer, callbacks = {}) {
     this.manifestUrl = null
+    /** AGNOS version id from config.versions, null for the default */
+    this.versionId = null
     this.callbacks = callbacks
     this.device = new qdlDevice(programmer)
     /** @type {import('./image').ImageManager|null} */
@@ -249,11 +251,11 @@ export class FlashManager {
     try {
       const deviceType = await this.device.getDeviceType()
       if (deviceType == 32) {
-        this.manifestUrl = config.manifests.release_tici
+        this.manifestUrl = manifestUrlFor('release_tici', this.versionId)
       } else if (deviceType == 33) {
-        this.manifestUrl = config.manifests.release_tizi
+        this.manifestUrl = manifestUrlFor('release_tizi', this.versionId)
       } else if (deviceType == 34) {
-        this.manifestUrl = config.manifests.release_mici
+        this.manifestUrl = manifestUrlFor('release_mici', this.versionId)
       } else {
         throw new Error('Unknown device type', deviceType)
       }
@@ -270,7 +272,7 @@ export class FlashManager {
         this.#setError(ErrorCode.UNKNOWN)
         return
       }
-      console.info('[Flash] Loaded manifest', this.manifest)
+      console.info('[Flash] Loaded manifest', this.manifestUrl, this.manifest)
 
     } catch (err) {
       console.error('[Flash] Connection lost', err)

@@ -10,6 +10,14 @@ const EXPECTED_IMAGE_COUNTS = {
   release_mici: 32,
   release_tizi: 32,
   release_tici: 33,
+  'release_mici@18.4': 32,
+}
+
+// the release manifests, and the pinned ones from config.versions as "<release>@<version>"
+const MANIFESTS = {
+  ...config.manifests,
+  ...Object.fromEntries(Object.entries(config.versions).flatMap(([release, versions]) =>
+    versions.filter((v) => v.manifest).map((v) => [`${release}@${v.id}`, v.manifest]))),
 }
 
 const imageManager = new ImageManager()
@@ -38,7 +46,7 @@ beforeAll(async () => {
   await imageManager.init()
 })
 
-for (const [branch, manifestUrl] of Object.entries(config.manifests)) {
+for (const [branch, manifestUrl] of Object.entries(MANIFESTS)) {
   describe.skipIf(MANIFEST_BRANCH && branch !== MANIFEST_BRANCH)(`${branch} manifest`, async () => {
     const images = await getManifest(manifestUrl)
 
