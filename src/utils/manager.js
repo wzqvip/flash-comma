@@ -120,6 +120,8 @@ export class FlashManager {
     this.manifestUrl = null
     /** AGNOS version id from config.versions, null for the default */
     this.versionId = null
+    /** manifest of a branch or commit picked in the wizard, for any device type */
+    this.chosenManifest = null
     this.callbacks = callbacks
     this.device = new qdlDevice(programmer)
     /** @type {import('./image').ImageManager|null} */
@@ -251,11 +253,11 @@ export class FlashManager {
     try {
       const deviceType = await this.device.getDeviceType()
       if (deviceType == 32) {
-        this.manifestUrl = manifestUrlFor('release_tici', this.versionId)
+        this.manifestUrl = manifestUrlFor('release_tici', this.versionId, this.chosenManifest)
       } else if (deviceType == 33) {
-        this.manifestUrl = manifestUrlFor('release_tizi', this.versionId)
+        this.manifestUrl = manifestUrlFor('release_tizi', this.versionId, this.chosenManifest)
       } else if (deviceType == 34) {
-        this.manifestUrl = manifestUrlFor('release_mici', this.versionId)
+        this.manifestUrl = manifestUrlFor('release_mici', this.versionId, this.chosenManifest)
       } else {
         throw new Error('Unknown device type', deviceType)
       }

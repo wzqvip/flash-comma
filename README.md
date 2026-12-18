@@ -4,14 +4,16 @@
 
 This tool allows you to flash AGNOS onto your comma device. Uses [qdl.js](https://github.com/commaai/qdl.js).
 
-This fork of [commaai/flash](https://github.com/commaai/flash) adds a choice of AGNOS version. It is not made or supported by comma.
+This fork of [commaai/flash](https://github.com/commaai/flash) lets you choose which AGNOS to flash. It is not made or supported by comma.
 
-<img src="docs/version-picker.png" alt="Picking AGNOS 18.4 for a comma four" width="600">
+<img src="docs/version-picker.png" alt="Looking up the AGNOS that sunnypilot/release-mici-staging needs" width="600">
 
-- **comma four:** latest (comma's `release-mici`) or **AGNOS 18.4**, for branches that still require it, like sunnypilot `release-mici` and `release-mici-staging`. A device already on a newer AGNOS can't boot those: their updater crashes before it can flash 18.4.
-- **Any device:** `?manifest=<url>` flashes the `all-partitions.json` at that URL instead, e.g. from another branch or commit.
-- Versions are listed in [`src/config.js`](src/config.js). Pinned manifests point at a commit, so they keep the same AGNOS when the branch moves on.
-- Images still come from comma's CDN. Analytics only run on flash.comma.ai.
+- **comma four:** latest (comma's `release-mici`), or one AGNOS per major version back to 15.1, the first with comma four support. Each is pinned to the openpilot commit that shipped it: 19.9 (openpilot 0.11.2), 18.4 (sunnypilot `release-mici` and `release-mici-staging`), 17.2 (0.11.0), 16 (0.10.3), 15.1 (0.10.2).
+- **Branch or commit, any device:** type what you would give installer.comma.ai, like `sunnypilot/release-mici-staging`, a commit of commaai/openpilot, or a GitHub link. The page reads that code's `launch_env.sh` and `all-partitions.json` and flashes the AGNOS it needs, so the branch boots without an AGNOS update first. A branch is pinned to the commit it points at when you look it up. Nothing is built: AGNOS images are prebuilt, and the manifest names them.
+- **Links:** `?source=<branch or commit>` opens with that lookup done; `?manifest=<url>` flashes any `all-partitions.json`.
+- Versions are listed in [`src/config.js`](src/config.js), the lookup is [`src/utils/source.js`](src/utils/source.js). Analytics only run on flash.comma.ai.
+
+Why it matters: a branch that needs an older AGNOS than the device has can't boot. sunnypilot `release-mici` on AGNOS 20.8, for one, crashes in its own updater before it can flash 18.4.
 
 Flashing erases everything on the device except `persist`, whichever version you pick.
 

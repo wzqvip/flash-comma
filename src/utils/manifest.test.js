@@ -10,7 +10,11 @@ const EXPECTED_IMAGE_COUNTS = {
   release_mici: 32,
   release_tizi: 32,
   release_tici: 33,
+  'release_mici@19.9': 32,
   'release_mici@18.4': 32,
+  'release_mici@17.2': 32,
+  'release_mici@16': 33,
+  'release_mici@15.1': 33,
 }
 
 // the release manifests, and the pinned ones from config.versions as "<release>@<version>"

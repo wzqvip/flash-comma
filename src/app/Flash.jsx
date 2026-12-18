@@ -6,6 +6,7 @@ import { FlashManager, StepCode, ErrorCode, DeviceType } from '../utils/manager'
 import { useImageManager } from '../utils/image'
 import { isLinux, isWindows } from '../utils/platform'
 import config from '../config'
+import { compareAgnos, parseSource, resolveSource } from '../utils/source'
 
 import comma from '../assets/comma.svg'
 import bolt from '../assets/bolt.svg'
@@ -548,25 +549,78 @@ function WebUSBConnect({ onConnect }) {
 
 // Device picker component
 // config.versions key for a device picked in the wizard (comma 3/3X is told apart only once connected)
-const releaseKeyFor = (deviceType) => (deviceType === DeviceType.COMMA_4 ? 'release_mici' : null)
+const releaseKeyFor = (deviceType) => (deviceType === DeviceType.COMMA_4 ? 'release_mici' : deviceType === DeviceType.COMMA_3 ? 'comma_3' : null)
 const versionsFor = (deviceType) => config.versions[releaseKeyFor(deviceType)] || []
-const manifestOverride = new URLSearchParams(window.location.search).get('manifest')
+const searchParams = new URLSearchParams(window.location.search)
+const manifestOverride = searchParams.get('manifest')
+const sourceParam = searchParams.get('source')
+const SOURCE_ID = 'source'
 
-function VersionPicker({ versions, value, onChange }) {
+function shortSource(found) {
+  const at = found.sha ? found.sha.slice(0, 7) : found.ref
+  const ref = found.sha && found.ref !== found.sha && !found.sha.startsWith(found.ref) ? `${found.ref} (${at})` : at
+  return `${found.owner}/${found.repo} @ ${ref}`
+}
+
+function SourceLookup({ releaseKey, text, onTextChange, lookup, onLookup }) {
+  const minAgnos = config.minAgnos[releaseKey]
+  const found = lookup.result
+  const tooOld = found && found.agnosVersion && minAgnos && compareAgnos(found.agnosVersion, minAgnos) < 0
+  const otherHosts = found ? found.hosts.filter((h) => h !== 'commadist.azureedge.net') : []
   return (
-    <div className="flex flex-col gap-3 w-full max-w-xl">
+    <div className="flex flex-col gap-2 mt-2" onClick={(e) => e.stopPropagation()}>
+      <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); onLookup() }}>
+        <input
+          type="text"
+          value={text}
+          onChange={(e) => onTextChange(e.target.value)}
+          placeholder="sunnypilot/release-mici-staging"
+          aria-label="Branch or commit"
+          spellCheck={false}
+          autoCapitalize="off"
+          className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-gray-300 font-mono text-base bg-white"
+        />
+        <button type="submit" disabled={lookup.loading || !text.trim()} className="px-4 py-2 rounded-lg bg-gray-800 text-white font-semibold disabled:bg-gray-400">
+          {lookup.loading ? 'Looking…' : 'Look up'}
+        </button>
+      </form>
+      <span className="text-sm text-gray-500">
+        Like installer.comma.ai: <code>owner/branch</code>, a commit, or a GitHub link. The AGNOS that code needs is flashed.
+      </span>
+      {lookup.error && <span className="text-red-600">{lookup.error}</span>}
+      {found && (
+        <div className="rounded-lg bg-white border border-gray-200 px-3 py-2">
+          <div className="font-semibold">{found.agnosVersion ? `Needs AGNOS ${found.agnosVersion}` : 'AGNOS version not found in launch_env.sh'}</div>
+          <div className="text-gray-600 font-mono text-sm break-all">{shortSource(found)}</div>
+          <div className="text-gray-600 text-sm">{found.imageCount} images from {found.hosts.join(', ')}</div>
+          {!found.sha && <div className="text-amber-700 text-sm">GitHub's lookup limit was hit, so this follows the branch rather than one commit.</div>}
+          {otherHosts.length > 0 && <div className="text-amber-700 text-sm">These images aren't on comma's CDN.</div>}
+          {tooOld && <div className="text-red-600 text-sm">Older than AGNOS {minAgnos}, the first release for this device: it may not boot.</div>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function VersionPicker({ releaseKey, versions, value, onChange, sourceText, onSourceTextChange, lookup, onLookup }) {
+  const options = [...versions, { id: SOURCE_ID, label: 'Branch or commit', description: 'Flash the AGNOS a branch or commit needs' }]
+  return (
+    <div className="flex flex-col gap-2 w-full max-w-xl">
       <span className="text-lg font-semibold">AGNOS version</span>
-      {versions.map((v) => (
+      {options.map((v) => (
         <label
           key={v.id}
-          className={`flex gap-3 items-start px-4 py-3 rounded-xl border-2 cursor-pointer transition-colors ${
+          className={`flex gap-3 items-start px-4 py-2 rounded-xl border-2 cursor-pointer transition-colors ${
             value === v.id ? 'border-[#51ff00] bg-[#51ff00]/10' : 'border-gray-300 hover:border-gray-400'
           }`}
         >
           <input type="radio" name="agnos-version" className="mt-1.5" checked={value === v.id} onChange={() => onChange(v.id)} />
-          <span>
-            <span className="text-lg font-semibold block">{v.label}</span>
-            <span className="text-gray-600">{v.description}</span>
+          <span className="flex-1 min-w-0">
+            <span className="text-lg font-semibold">{v.label}</span>
+            <span className="text-gray-600"> · {v.description}</span>
+            {v.id === SOURCE_ID && value === SOURCE_ID && (
+              <SourceLookup releaseKey={releaseKey} text={sourceText} onTextChange={onSourceTextChange} lookup={lookup} onLookup={onLookup} />
+            )}
           </span>
         </label>
       ))}
@@ -577,8 +631,48 @@ function VersionPicker({ versions, value, onChange }) {
 
 function DevicePicker({ onSelect }) {
   const [selected, setSelected] = useState(null)
-  const [versionId, setVersionId] = useState(null)
+  const [versionId, setVersionId] = useState(sourceParam ? SOURCE_ID : null)
+  const [sourceText, setSourceText] = useState(sourceParam || '')
+  const [lookup, setLookup] = useState({ loading: false, error: null, result: null })
+  const lookupSeq = useRef(0)
   const versions = manifestOverride ? [] : versionsFor(selected)
+  const current = versionId ?? versions[0]?.id
+  const usingSource = versions.length > 0 && current === SOURCE_ID
+  const ready = selected && (!usingSource || (lookup.result && !lookup.loading))
+
+  const runLookup = async (text = sourceText) => {
+    const seq = ++lookupSeq.current
+    setLookup({ loading: true, error: null, result: null })
+    try {
+      const result = await resolveSource(parseSource(text))
+      if (seq === lookupSeq.current) setLookup({ loading: false, error: null, result })
+    } catch (err) {
+      if (seq === lookupSeq.current) setLookup({ loading: false, error: err.message || String(err), result: null })
+    }
+  }
+  const changeSourceText = (text) => {
+    lookupSeq.current++
+    setSourceText(text)
+    setLookup({ loading: false, error: null, result: null })
+  }
+
+  // a link with ?source= looks its branch up right away
+  useEffect(() => {
+    if (sourceParam && !manifestOverride) runLookup(sourceParam)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const next = () => {
+    if (!ready) return
+    if (!versions.length) return onSelect(selected, null)
+    if (usingSource) {
+      const found = lookup.result
+      const agnos = found.agnosVersion ? `AGNOS ${found.agnosVersion}` : 'AGNOS'
+      return onSelect(selected, { versionId: SOURCE_ID, label: `${agnos} for ${shortSource(found)}`, manifest: found.manifestUrl })
+    }
+    const version = versions.find((v) => v.id === current)
+    return onSelect(selected, { versionId: current, label: version.label, manifest: null })
+  }
 
   return (
     <div className="wizard-screen flex flex-col items-center [justify-content:safe_center] h-full gap-8 px-8 py-20">
@@ -613,18 +707,27 @@ function DevicePicker({ onSelect }) {
         </button>
       </div>
 
-      {versions.length > 1 && (
-        <VersionPicker versions={versions} value={versionId ?? versions[0].id} onChange={setVersionId} />
+      {versions.length > 0 && (
+        <VersionPicker
+          releaseKey={releaseKeyFor(selected)}
+          versions={versions}
+          value={current}
+          onChange={setVersionId}
+          sourceText={sourceText}
+          onSourceTextChange={changeSourceText}
+          lookup={lookup}
+          onLookup={() => runLookup()}
+        />
       )}
       {manifestOverride && (
         <span className="text-sm text-gray-500 max-w-xl break-all">Using the manifest from the URL: {manifestOverride}</span>
       )}
 
       <button
-        onClick={() => selected && onSelect(selected, versions.length ? (versionId ?? versions[0].id) : null)}
-        disabled={!selected}
+        onClick={next}
+        disabled={!ready}
         className={`px-8 py-3 text-xl font-semibold rounded-full transition-colors ${
-          selected
+          ready
             ? 'bg-[#51ff00] hover:bg-[#45e000] active:bg-[#3acc00] text-black'
             : 'bg-gray-300 text-gray-500 cursor-not-allowed'
         }`}
@@ -664,7 +767,7 @@ export default function Flash() {
   const [connected, setConnected] = useState(false)
   const [serial, setSerial] = useState(null)
   const [selectedDevice, setSelectedDevice] = useState(null)
-  const [selectedVersion, setSelectedVersion] = useState(null)
+  const [selectedVersion, setSelectedVersion] = useState(null) // { versionId, label, manifest } or null
   const selectedVersionRef = useRef(null)
   const [wizardScreen, setWizardScreen] = useState('landing') // 'landing', 'device', 'zadig', 'connect', 'unbind', 'webusb', 'flash'
   const reportSentRef = useRef(false)
@@ -691,7 +794,8 @@ export default function Flash() {
           onConnectionChange: setConnected,
           onSerialChange: setSerial,
         })
-        qdlManager.current.versionId = selectedVersionRef.current
+        qdlManager.current.versionId = selectedVersionRef.current?.versionId ?? null
+        qdlManager.current.chosenManifest = selectedVersionRef.current?.manifest ?? null
 
         // Initialize the manager
         return qdlManager.current.initialize(imageManager.current)
@@ -756,11 +860,14 @@ export default function Flash() {
   }
 
   // Handle device selection
-  const handleDeviceSelect = (deviceType, versionId = null) => {
+  const handleDeviceSelect = (deviceType, version = null) => {
     setSelectedDevice(deviceType)
-    setSelectedVersion(versionId)
-    selectedVersionRef.current = versionId
-    if (qdlManager.current) qdlManager.current.versionId = versionId
+    setSelectedVersion(version)
+    selectedVersionRef.current = version
+    if (qdlManager.current) {
+      qdlManager.current.versionId = version?.versionId ?? null
+      qdlManager.current.chosenManifest = version?.manifest ?? null
+    }
     if (isWindows) {
       setWizardScreen('zadig')
     } else {
@@ -909,7 +1016,7 @@ export default function Flash() {
     window.removeEventListener("beforeunload", beforeUnloadListener, { capture: true })
   }
 
-  const versionLabel = versionsFor(selectedDevice).find((v) => v.id === selectedVersion)?.label
+  const versionLabel = selectedVersion?.label
 
   // Don't allow going back once flashing has started
   const canGoBack = step === StepCode.CONNECTING && !connected
